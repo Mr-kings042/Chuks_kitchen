@@ -50,19 +50,9 @@ def signup_logic(user: UserSignupRequest, db: Session):
         raise HTTPException(status_code=400, detail="Invalid or expired referral code")
     otp = str(random.randint(100000, 999999))  # Generate a 6-digit OTP
     expiry = datetime.now() + timedelta(minutes=5)  # Set OTP expiry time (e.g., 5 minutes from now)
-    otp_storage[(user.email or user.phone).lower()] = {'otp': int(otp), 'expiry': expiry}  # Store OTP and expiry time
+    otp_storage[(user.email or user.phone).lower()] = {'otp': int(otp), 'expiry': expiry, 'user_data': user}  # Store OTP, expiry time, and user data
     if user.email:
         send_otp_email(user.email, otp)  # Send OTP via email
-
-    # Save the user to the database after successful signup
-    new_user = User(
-        email=user.email,
-        phone=user.phone,
-        password=hash_password(user.password)
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
 
     return "OTP sent to your email or phone"
 
@@ -82,6 +72,17 @@ def verify_otp_logic(data: OTPVerificationRequest, db: Session):
     existing_user = db.query(User).filter((User.email == data.email) | (User.phone == data.phone)).first()
     if existing_user:
         raise HTTPException(status_code=400, detail="Email or phone number already registered")
+
+    # Save the user to the database after successful OTP verification
+    user_data = otp_storage[identifier]['user_data']
+    new_user = User(
+        email=user_data.email,
+        phone=user_data.phone,
+        password=hash_password(user_data.password)
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
 
     # Remove OTP after successful verification
     del otp_storage[identifier]
